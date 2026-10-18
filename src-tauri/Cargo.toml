@@ -1,0 +1,25 @@
+[package]
+name = "recast"
+version = "0.1.0"
+description = "Convert images and videos locally; split long videos to fit WhatsApp's size limit."
+edition = "2024"
+
+[lib]
+# The `_lib` suffix keeps the lib target's name distinct from the bin's,
+# which otherwise collide on Windows (cargo issue #8519).
+name = "recast_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["process", "io-util", "macros", "sync", "fs"] }
+tokio-util = "0.7"
+base64 = "0.23"
+lofty = "0.25"
