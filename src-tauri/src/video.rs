@@ -157,6 +157,7 @@ async fn whatsapp(app: &AppHandle, token: &CancellationToken, job: &VideoJob, op
 /// WhatsApp-safe H.264: High profile, 8-bit 4:2:0. 10-bit or 4:4:4 sources
 /// (common from newer phones) otherwise produce files that some phones
 /// refuse to play inline.
+#[rustfmt::skip]
 fn x264_args(kbps: u32, passlog: &Path, pass: u8) -> Vec<OsString> {
     args![
         "-c:v", "libx264", "-preset", "medium", "-profile:v", "high", "-pix_fmt", "yuv420p",
@@ -206,6 +207,7 @@ async fn convert(app: &AppHandle, token: &CancellationToken, job: &VideoJob, opt
     Ok(vec![out.to_string_lossy().into_owned()])
 }
 
+#[rustfmt::skip]
 fn format_args(format: VideoFormat, quality: Quality) -> (&'static str, Vec<OsString>) {
     let pick = |h: u32, b: u32, s: u32| match quality {
         Quality::High => h,

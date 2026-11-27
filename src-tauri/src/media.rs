@@ -62,9 +62,7 @@ fn parse_probe(json: &Value) -> MediaInfo {
     };
 
     // Skip embedded cover art (an MJPEG "video" stream in many MP3/M4A files).
-    let video = streams.iter().find(|s| {
-        s["codec_type"] == "video" && s["disposition"]["attached_pic"].as_i64() != Some(1)
-    });
+    let video = streams.iter().find(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"].as_i64() != Some(1));
     if let Some(v) = video {
         let (w, h) = (v["width"].as_u64().unwrap_or(0) as u32, v["height"].as_u64().unwrap_or(0) as u32);
         let quarter_turn = rotation(v).map(|r| (r.round() as i64).rem_euclid(180) == 90).unwrap_or(false);
@@ -103,15 +101,13 @@ fn rotation(stream: &Value) -> Option<f64> {
 
 /// pal8 counts: GIF and palette PNG carry transparency in the palette.
 fn pix_fmt_has_alpha(fmt: &str) -> bool {
-    fmt == "pal8"
-        || ["rgba", "bgra", "argb", "abgr", "yuva", "gbrap", "ya8", "ya16", "rgba64", "bgra64"]
-            .iter()
-            .any(|p| fmt.starts_with(p))
+    fmt == "pal8" || ["rgba", "bgra", "argb", "abgr", "yuva", "gbrap", "ya8", "ya16", "rgba64", "bgra64"].iter().any(|p| fmt.starts_with(p))
 }
 
 /// A small JPEG preview as a data URL. `at` seeks into a video so the
 /// preview isn't the (often black) first frame.
 #[tauri::command]
+#[rustfmt::skip]
 pub async fn thumbnail(path: String, at: Option<f64>) -> Result<String, String> {
     let mut cmd = tools::command("ffmpeg");
     cmd.args(["-hide_banner", "-loglevel", "error"]);

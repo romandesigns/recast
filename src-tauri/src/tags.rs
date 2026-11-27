@@ -60,15 +60,10 @@ fn read(path: &str) -> Result<Tags, String> {
             fields.insert(name.to_string(), v.to_string());
         }
     }
-    let cover = tag
-        .pictures()
-        .iter()
-        .find(|p| p.pic_type() == PictureType::CoverFront)
-        .or_else(|| tag.pictures().first())
-        .map(|p| {
-            let mime = p.mime_type().map(|m| m.as_str().to_string()).unwrap_or_else(|| "image/jpeg".into());
-            format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(p.data()))
-        });
+    let cover = tag.pictures().iter().find(|p| p.pic_type() == PictureType::CoverFront).or_else(|| tag.pictures().first()).map(|p| {
+        let mime = p.mime_type().map(|m| m.as_str().to_string()).unwrap_or_else(|| "image/jpeg".into());
+        format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(p.data()))
+    });
     Ok(Tags { fields, cover, tag_type })
 }
 
@@ -76,7 +71,9 @@ fn read(path: &str) -> Result<Tags, String> {
 #[serde(tag = "action", rename_all = "lowercase")]
 pub enum CoverChange {
     /// Use this image file (JPEG/PNG) as the front cover.
-    Set { path: String },
+    Set {
+        path: String,
+    },
     Remove,
 }
 
@@ -196,6 +193,7 @@ mod tests {
         let dir = std::env::temp_dir().join("recast-tags-test");
         std::fs::create_dir_all(&dir).unwrap();
         let mp3 = dir.join("t.mp3");
+        #[rustfmt::skip]
         let ok = std::process::Command::new("ffmpeg")
             .args(["-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=1", "-metadata", "title=Old", "-metadata", "genre=Pop", "-metadata", "artist=Someone"])
             .arg(&mp3)

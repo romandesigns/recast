@@ -143,6 +143,7 @@ async fn process(app: &AppHandle, token: &CancellationToken, job: &AudioJob) -> 
         }
         let w = 0.15 / total;
         let stage = Stage { app, id: &job.id, token, duration: info.duration, offset, weight: w, label: "Finding silence" };
+        #[rustfmt::skip]
         let a = args![
             "-i", input, "-map", "0:a:0",
             "-af", format!("silencedetect=n={SILENCE_DB}dB:d={SILENCE_MIN_S}"),
@@ -168,6 +169,7 @@ async fn process(app: &AppHandle, token: &CancellationToken, job: &AudioJob) -> 
         let w = measure / total;
         let stage = Stage { app, id: &job.id, token, duration: out_duration, offset, weight: w, label: "Measuring loudness" };
         let mut a = inputs.clone();
+        #[rustfmt::skip]
         a.extend(args![
             "-filter_complex", format!("{graph},{}[out]", loudnorm_filter(target, None)),
             "-map", "[out]", "-f", "null", "-",
@@ -341,6 +343,7 @@ mod tests {
 
     #[test]
     fn join_graph_concats_in_order() {
+        #[rustfmt::skip]
         let opts = AudioOpts {
             format: AudioFormat::Mp3, bitrate: 320, normalize: None, trim_silence: false,
             denoise: false, mono: true, speed: 1.5, fade_in: 0.0, fade_out: 2.0,

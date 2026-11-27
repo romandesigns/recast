@@ -39,11 +39,7 @@ pub fn default_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn load(app: &AppHandle) -> Stored {
-    file(app)
-        .ok()
-        .and_then(|f| std::fs::read(f).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+    file(app).ok().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
 fn save(app: &AppHandle, s: &Stored) -> Result<(), String> {

@@ -92,9 +92,7 @@ fn is_gif(p: &Path) -> bool {
 fn filter_graph(job: &ImageJob, has_alpha: bool, animated: bool) -> String {
     let mut chain = vec![];
     if let Some(max) = job.max_dim.filter(|m| *m > 0) {
-        chain.push(format!(
-            "scale='min(iw,{max})':'min(ih,{max})':force_original_aspect_ratio=decrease:flags=lanczos"
-        ));
+        chain.push(format!("scale='min(iw,{max})':'min(ih,{max})':force_original_aspect_ratio=decrease:flags=lanczos"));
     }
     let scaled = if chain.is_empty() { "null".to_string() } else { chain.join(",") };
 

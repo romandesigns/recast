@@ -111,11 +111,8 @@ async fn install(app: &AppHandle, token: &CancellationToken, id: &str) -> Result
     step(0.0, "Creating Python environment");
     let mut created = false;
     for v in ["3.13", "3.12", "3.11", "3.10"] {
-        let (prog, mut a): (String, Vec<OsString>) = if cfg!(windows) {
-            ("py".into(), args![format!("-{v}")])
-        } else {
-            (format!("python{v}"), vec![])
-        };
+        let (prog, mut a): (String, Vec<OsString>) =
+            if cfg!(windows) { ("py".into(), args![format!("-{v}")]) } else { (format!("python{v}"), vec![]) };
         a.extend(args!["-m", "venv", &env]);
         if setup_step(&prog, a, token).await.is_ok() {
             created = true;
@@ -123,7 +120,9 @@ async fn install(app: &AppHandle, token: &CancellationToken, id: &str) -> Result
         }
     }
     if !created {
-        return Err("Stem separation needs Python 3.10–3.13 (3.14 is not supported yet). Install Python 3.13 from python.org and try again.".into());
+        return Err(
+            "Stem separation needs Python 3.10–3.13 (3.14 is not supported yet). Install Python 3.13 from python.org and try again.".into(),
+        );
     }
     let py = python(&base);
 
@@ -149,8 +148,7 @@ async fn install(app: &AppHandle, token: &CancellationToken, id: &str) -> Result
 /// Runs a setup command to completion, cancellable, with the tail of its
 /// stderr as the error.
 async fn setup_step(program: impl AsRef<std::ffi::OsStr>, a: Vec<OsString>, token: &CancellationToken) -> Result<(), String> {
-    let child = tools::command_path(program)
-        .args(a).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let child = tools::command_path(program).args(a).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     let out = tokio::select! {
         _ = token.cancelled() => return Err(CANCELED.into()),
         o = child.wait_with_output() => o.map_err(|e| e.to_string())?,
@@ -208,6 +206,7 @@ async fn separate(app: &AppHandle, token: &CancellationToken, job: &StemJob, wor
     // any codec ffmpeg reads go through the same path.
     let source = work.join("source.wav");
     let stage = Stage { app, id: &job.id, token, duration: info.duration, offset: 0.0, weight: 0.02, label: "Preparing" };
+    #[rustfmt::skip]
     run::ffmpeg(&stage, args![
         "-i", &job.input, "-map", "0:a:0",
         "-af", "aresample=44100:resampler=soxr:precision=28", "-ac", "2", "-c:a", "pcm_f32le", &source,
@@ -215,10 +214,7 @@ async fn separate(app: &AppHandle, token: &CancellationToken, job: &StemJob, wor
 
     let mut child = tools::command_path(&py)
         .arg(&script)
-        .args(args![
-            "--input", &source, "--mode", job.model.mode(),
-            "--out-dir", work, "--model-dir", base.join("models"),
-        ])
+        .args(args!["--input", &source, "--mode", job.model.mode(), "--out-dir", work, "--model-dir", base.join("models"),])
         .env("PYTHONIOENCODING", "utf-8")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -293,7 +289,8 @@ async fn separate(app: &AppHandle, token: &CancellationToken, job: &StemJob, wor
         let out = folder.join(format!("{stem_name} - {stem}.{}", job.format.ext()));
         let label = format!("Saving {stem}");
         let w = (1.0 - SEPARATE_WEIGHT) / count;
-        let stage = Stage { app, id: &job.id, token, duration: info.duration, offset: SEPARATE_WEIGHT + i as f64 * w, weight: w, label: &label };
+        let stage =
+            Stage { app, id: &job.id, token, duration: info.duration, offset: SEPARATE_WEIGHT + i as f64 * w, weight: w, label: &label };
         let mut a = args!["-i", wav];
         a.extend(job.format.codec_args(job.bitrate));
         a.push(OsString::from(&out));
