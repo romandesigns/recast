@@ -19,6 +19,19 @@ pub fn output_path(input: &Path, out_dir: Option<&str>, suffix: &str, ext: &str)
     candidate
 }
 
+/// Deletes the half-written output if the encode doesn't finish: dropped
+/// on every early return, error and cancellation. Set `.0 = None` once the
+/// file is complete to keep it.
+pub struct Partial(pub Option<PathBuf>);
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        if let Some(p) = self.0.take() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

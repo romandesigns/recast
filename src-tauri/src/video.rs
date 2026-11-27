@@ -76,16 +76,6 @@ pub async fn convert_video(app: AppHandle, jobs: State<'_, Jobs>, job: VideoJob)
     result
 }
 
-/// Deletes the half-written output if the encode doesn't finish.
-struct Partial(Option<PathBuf>);
-impl Drop for Partial {
-    fn drop(&mut self) {
-        if let Some(p) = self.0.take() {
-            let _ = std::fs::remove_file(p);
-        }
-    }
-}
-
 fn video_filter(info: &MediaInfo, width: u32, height: u32, fps: Option<f64>) -> Option<String> {
     let mut f = vec![];
     if (width, height) != (info.width, info.height) {
@@ -103,7 +93,7 @@ async fn whatsapp(app: &AppHandle, token: &CancellationToken, job: &VideoJob, op
     let plan = plan::whatsapp(&info, opts)?;
     let limit_bytes = (opts.limit_mb * 1_000_000.0) as u64;
     let out = paths::output_path(input, job.out_dir.as_deref(), " (WhatsApp)", "mp4");
-    let mut partial = Partial(Some(out.clone()));
+    let mut partial = paths::Partial(Some(out.clone()));
     let passlog = std::env::temp_dir().join(format!("recast-{}", job.id));
 
     let mut input_args = args!["-i", input, "-map", "0:v:0"];
@@ -180,7 +170,7 @@ async fn convert(app: &AppHandle, token: &CancellationToken, job: &VideoJob, opt
     let info = media::probe(&job.input).await?;
     let (ext, codec) = format_args(opts.format, opts.quality);
     let out = paths::output_path(input, job.out_dir.as_deref(), "", ext);
-    let mut partial = Partial(Some(out.clone()));
+    let mut partial = paths::Partial(Some(out.clone()));
 
     let mut a = args!["-i", input];
     if matches!(opts.format, VideoFormat::Mp3) {

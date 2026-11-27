@@ -29,6 +29,11 @@ pub struct MediaInfo {
     pub sample_rate: u32,
     #[serde(default)]
     pub channels: u32,
+    /// Variable frame rate: the average rate is well below the stream's
+    /// base rate (phones drop frames in low light). Anything that steps or
+    /// resamples by frames has to treat `fps` as approximate.
+    #[serde(default)]
+    pub vfr: bool,
 }
 
 #[tauri::command]
@@ -67,9 +72,13 @@ fn parse_probe(json: &Value) -> MediaInfo {
         let (w, h) = (v["width"].as_u64().unwrap_or(0) as u32, v["height"].as_u64().unwrap_or(0) as u32);
         let quarter_turn = rotation(v).map(|r| (r.round() as i64).rem_euclid(180) == 90).unwrap_or(false);
         (info.width, info.height) = if quarter_turn { (h, w) } else { (w, h) };
-        info.fps = rate(&v["avg_frame_rate"]).or_else(|| rate(&v["r_frame_rate"])).unwrap_or(0.0);
+        let (avg, base) = (rate(&v["avg_frame_rate"]), rate(&v["r_frame_rate"]));
+        info.fps = avg.or(base).unwrap_or(0.0);
+        info.vfr = matches!((avg, base), (Some(a), Some(b)) if (b - a).abs() / b > 0.05);
         info.video_codec = v["codec_name"].as_str().map(str::to_string);
-        info.has_alpha = v["pix_fmt"].as_str().is_some_and(pix_fmt_has_alpha);
+        // VP8/VP9 WebM carries alpha as side data: pix_fmt says yuv420p and
+        // only the `alpha_mode` tag tells (and libvpx must decode it).
+        info.has_alpha = v["pix_fmt"].as_str().is_some_and(pix_fmt_has_alpha) || v["tags"]["alpha_mode"].as_str() == Some("1");
     }
     if let Some(a) = streams.iter().find(|s| s["codec_type"] == "audio") {
         info.has_audio = true;
@@ -152,6 +161,25 @@ mod tests {
         assert!((info.fps - 29.97).abs() < 0.01);
         assert!(info.has_audio && !info.has_alpha);
         assert_eq!(info.bitrate_kbps, Some(10406));
+    }
+
+    #[test]
+    fn webm_alpha_and_variable_frame_rate() {
+        let probe = json!({
+            "streams": [{"codec_type": "video", "codec_name": "vp9", "width": 640, "height": 360,
+                         "avg_frame_rate": "24/1", "r_frame_rate": "24/1", "pix_fmt": "yuv420p",
+                         "tags": {"alpha_mode": "1"}}],
+            "format": {"duration": "3"}
+        });
+        let info = parse_probe(&probe);
+        assert!(info.has_alpha && !info.vfr);
+
+        let phone = json!({
+            "streams": [{"codec_type": "video", "codec_name": "hevc", "width": 1920, "height": 1080,
+                         "avg_frame_rate": "1811/76", "r_frame_rate": "30/1", "pix_fmt": "yuv420p"}],
+            "format": {"duration": "3"}
+        });
+        assert!(parse_probe(&phone).vfr);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 [package]
 name = "recast"
-version = "0.1.0"
-description = "Convert images and videos locally; split long videos to fit WhatsApp's size limit."
+version = "0.2.0"
+description = "Convert images and videos locally; fit videos into WhatsApp's size limit, make GIFs."
 edition = "2024"
 
 [lib]
@@ -14,7 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
