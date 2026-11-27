@@ -1,26 +1,16 @@
 import { Square } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Collapse } from "@/components/ui/collapse";
-import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { Field, LimitInput } from "@/components/fields";
+import { GifPanel } from "@/components/gif/GifPanel";
 import { TagEditor } from "@/components/TagEditor";
 import { Progress } from "@/components/ui/progress";
 import type { AudioFormat, ImageFormat, Quality, StemModel, VideoFormat } from "@/lib/api";
 import { type Kind, useStore } from "@/store";
-
-function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1.5 pt-4">
-      <span className="text-xs font-medium text-dim">{label}</span>
-      {children}
-      {hint && <p className="text-[11px] leading-relaxed text-faint">{hint}</p>}
-    </div>
-  );
-}
 
 const IMAGE_FORMATS: { value: ImageFormat; label: string }[] = [
   { value: "jpg", label: "JPG" },
@@ -88,39 +78,6 @@ function ImageSettings({ disabled }: { disabled: boolean }) {
 
 const LIMITS = [16, 64, 100, 2000];
 
-/** Holds the text being typed so the field can be emptied mid-edit; only a
- *  valid number reaches the store, and leaving the field restores it. */
-function LimitInput({
-  value,
-  onChange,
-  disabled,
-  "aria-label": ariaLabel = "Custom size limit in MB",
-}: {
-  value: number;
-  onChange: (n: number) => void;
-  disabled: boolean;
-  "aria-label"?: string;
-}) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
-  return (
-    <Input
-      aria-label={ariaLabel}
-      inputMode="numeric"
-      value={draft}
-      disabled={disabled}
-      onChange={(e) => {
-        const text = e.target.value.replace(/[^\d.]/g, "");
-        setDraft(text);
-        const n = Number(text);
-        if (n >= 1) onChange(n);
-      }}
-      onBlur={() => setDraft(String(value))}
-      className="pr-7"
-    />
-  );
-}
-
 const VIDEO_FORMATS: { value: VideoFormat; label: string; title: string }[] = [
   { value: "mp4_h264", label: "MP4", title: "MP4 · H.264 — plays everywhere" },
   { value: "mp4_h265", label: "HEVC", title: "MP4 · H.265 — about half the size, newer devices" },
@@ -137,6 +94,27 @@ const RESOLUTIONS = [
   { value: "480", label: "480p" },
 ];
 
+export function VideoModeField({ disabled }: { disabled: boolean }) {
+  const mode = useStore((s) => s.video.mode);
+  const setVideo = useStore((s) => s.setVideo);
+  return (
+    <Field label="Mode">
+      <Segmented
+        aria-label="Video mode"
+        value={mode}
+        onChange={(mode) => setVideo({ mode })}
+        disabled={disabled}
+        className="grid grid-cols-3"
+        options={[
+          { value: "whatsapp", label: "WhatsApp" },
+          { value: "convert", label: "Convert" },
+          { value: "gif", label: "GIF", title: "Make a GIF from part of a video" },
+        ]}
+      />
+    </Field>
+  );
+}
+
 function VideoSettings({ disabled }: { disabled: boolean }) {
   const video = useStore((s) => s.video);
   const setVideo = useStore((s) => s.setVideo);
@@ -144,19 +122,7 @@ function VideoSettings({ disabled }: { disabled: boolean }) {
 
   return (
     <>
-      <Field label="Mode">
-        <Segmented
-          aria-label="Video mode"
-          value={video.mode}
-          onChange={(mode) => setVideo({ mode })}
-          disabled={disabled}
-          className="grid grid-cols-2"
-          options={[
-            { value: "whatsapp", label: "WhatsApp" },
-            { value: "convert", label: "Convert" },
-          ]}
-        />
-      </Field>
+      <VideoModeField disabled={disabled} />
 
       <Collapse open={whatsapp}>
         <Field
@@ -197,7 +163,7 @@ function VideoSettings({ disabled }: { disabled: boolean }) {
         </label>
       </Collapse>
 
-      <Collapse open={!whatsapp}>
+      <Collapse open={video.mode === "convert"}>
         <Field label="Convert to" hint={VIDEO_FORMATS.find((f) => f.value === video.format)?.title}>
           <Segmented
             aria-label="Video format"
@@ -493,6 +459,12 @@ function AudioSettings({ disabled }: { disabled: boolean }) {
 const NOUNS: Record<Kind, [string, string]> = { image: ["image", "images"], video: ["video", "videos"], audio: ["file", "files"] };
 
 export function Settings({ kind }: { kind: Kind }) {
+  const gifMode = useStore((s) => s.video.mode === "gif");
+  if (kind === "video" && gifMode) return <GifPanel />;
+  return <QueueSettings kind={kind} />;
+}
+
+function QueueSettings({ kind }: { kind: Kind }) {
   const items = useStore((s) => s.items).filter((i) => i.kind === kind);
   const running = useStore((s) => s.running[kind]);
   const start = useStore((s) => s.start);

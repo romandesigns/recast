@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { GifEditor } from "@/components/gif/GifEditor";
 import { Header } from "@/components/Header";
 import { Queue } from "@/components/Queue";
 import { Settings } from "@/components/Settings";
@@ -12,6 +13,7 @@ import { useStore } from "@/store";
 
 export default function App() {
   const tab = useStore((s) => s.tab);
+  const gifMode = useStore((s) => s.tab === "video" && s.video.mode === "gif");
   const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
@@ -45,7 +47,7 @@ export default function App() {
       <Header />
       <main className="flex min-h-0 flex-1 flex-col gap-2 px-2 pb-2 md:flex-row">
         <section className="flex min-h-0 flex-1 flex-col rounded-lg bg-panel">
-          <Queue />
+          {gifMode ? <GifEditor /> : <Queue />}
         </section>
         <aside className="max-h-[55%] shrink-0 overflow-hidden rounded-lg bg-panel md:max-h-none md:w-80">
           <Settings kind={tab} />

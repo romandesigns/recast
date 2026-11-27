@@ -1,8 +1,8 @@
 {
   "name": "recast",
   "private": true,
-  "version": "0.1.0",
-  "description": "Convert images and videos locally; split long videos to fit WhatsApp's size limit.",
+  "version": "0.2.0",
+  "description": "Convert images, video and audio locally; fit videos into WhatsApp's size limit; make GIFs.",
   "type": "module",
   "scripts": {
     "dev": "vite",

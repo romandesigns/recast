@@ -1,8 +1,8 @@
 # recast
 
 Desktop app for converting images, video and audio locally: long videos
-fitted into one WhatsApp-sized file without turning to mush, audio clean-up,
-tag editing, and stem separation.
+fitted into one WhatsApp-sized file without turning to mush, GIFs from any
+part of a video, audio clean-up, tag editing, and stem separation.
 
 Tauri 2 (Rust) + React 19 + Tailwind 4 + shadcn/ui on Base UI. Every
 conversion is an `ffmpeg` call; nothing leaves the machine.
@@ -50,6 +50,37 @@ not recompress it a second time.
 **Video, Convert mode** → MP4 (H.264 or HEVC), WebM (AV1), MKV, MOV, or MP3
 audio, at High / Balanced / Small quality and an optional resolution cap.
 
+**Video, Make a GIF** (the GIF mode, or "Make a GIF" on any video in the
+list). Pick a section on a timeline with a filmstrip: drag the start and end
+handles (or the whole selection), type exact times (`mm:ss.mmm`), use "Set
+start/end here" at the playhead, and step or nudge one frame at a time
+(Space plays, ←/→ step, I/O set start/end). The preview plays the selection
+at the chosen speed and loops the way the GIF will.
+
+- Speed 0.25×–4× or any value from 0.1× to 10×; the GIF's length is shown.
+- Loop forever, play once, or play N times in total. GIF stores *repeats*
+  (NETSCAPE2.0 count N plays N+1 times), so "3 times" is written as
+  `-loop 2`, and "once" writes no loop block at all.
+- Ping-pong (forward, then backward), for selections short enough to hold
+  in memory (600 frames / 512 MB at output size).
+- Options: width (Original, 720, 480, 320; never upscales, keeps the aspect
+  ratio), 10/12/15/24 fps, and five quality steps from 64 colours with a
+  coarse ordered dither to 256 colours with error diffusion.
+- A size estimate measured from a quick 16-frame sample encode at the real
+  settings. Long (> 60 s), very large or alpha sources get a warning.
+- Two-pass palette: `palettegen=stats_mode=diff`, then `paletteuse` with
+  `diff_mode=rectangle`, so still areas stay identical between frames.
+  Speed is `setpts`, then `fps`, then lanczos scaling, before the palette.
+  The cut is an input seek (`-ss`/`-t`), frame-accurate and fast.
+- Variable-frame-rate phone video comes out at a steady rate, rotated phone
+  video comes out upright, transparency (tested with VP9 WebM alpha)
+  is kept as GIF's on/off kind, and audio is ignored.
+- Formats the preview can't play (HEVC without the Windows extension, AVI,
+  WMV…) get a temporary low-res H.264 preview copy; the GIF is still made
+  from the original.
+- Progress for both passes, Stop deletes the partial file, and the result
+  has Open and Show in folder. GIFs go wherever converted files go.
+
 **Audio, Convert & clean up** → MP3, M4A (AAC), Opus, OGG, FLAC or WAV, at
 any bitrate (presets 96–320 kbps or a custom number; each encoder's ceiling
 is enforced, and the panel warns when the target exceeds the source's).
@@ -94,7 +125,7 @@ touch are written: set the album on twenty songs and their titles stay.
 ## Install
 
 `bun run bundle` produces
-`src-tauri/target/release/bundle/nsis/recast_0.1.0_x64-setup.exe`. It is a
+`src-tauri/target/release/bundle/nsis/recast_0.2.0_x64-setup.exe`. It is a
 per-user install (no admin) with a Choose Install Location page, defaulting
 to `%LOCALAPPDATA%\recast`.
 
@@ -123,6 +154,7 @@ encodes delete their partial file.
 src-tauri/src/
   plan.rs    WhatsApp resolution/bitrate planner (pure, unit-tested)
   video.rs   WhatsApp + convert pipelines
+  gif.rs     GIF planner, ffmpeg graphs, preview copy, filmstrip, size probe
   image.rs   image filter graphs and codec args
   audio.rs   audio clean-up graph, two-pass loudnorm, silence trim, join
   stems.rs   stems venv status/install, separation job
@@ -133,6 +165,7 @@ src-tauri/src/
 src/
   store.ts   queue, settings, job runner (zustand)
   components/ui/  vendored shadcn components on Base UI
+  components/gif/ GIF editor (preview, timeline) and its settings panel
 ```
 
 The palette follows the workspace 60/30/10 rule and has no borders anywhere;

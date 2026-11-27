@@ -2,6 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { AudioLines, Check, Film, FolderOpen, ImageIcon, Plus, Upload, X } from "lucide-react";
 
+import { GifIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { cn, formatBytes, formatDuration } from "@/lib/utils";
@@ -137,6 +138,7 @@ function savedText(item: Item): string {
 function Row({ item }: { item: Item }) {
   const remove = useStore((s) => s.remove);
   const cancel = useStore((s) => s.cancel);
+  const openGif = useStore((s) => s.openGif);
   const mode = useStore((s) => s.video.mode);
   const showPlan = item.kind === "video" && mode === "whatsapp" && item.status !== "done";
   // In the tag editor, rows are a multi-select list.
@@ -213,6 +215,12 @@ function Row({ item }: { item: Item }) {
       </div>
 
       <div className="flex items-center">
+        {item.kind === "video" && item.info?.width && item.status !== "running" && (
+          <Button variant="ghost" size="sm" className="px-2" title="Make a GIF from part of this video" onClick={(e) => (e.stopPropagation(), openGif(item.id))}>
+            <GifIcon />
+            <span className="hidden sm:inline">Make a GIF</span>
+          </Button>
+        )}
         {item.status === "done" && item.outputs[0] && (
           <Button variant="ghost" size="icon" aria-label="Show in folder" title="Show in folder" onClick={(e) => (e.stopPropagation(), revealItemInDir(item.outputs[0]))}>
             <FolderOpen />

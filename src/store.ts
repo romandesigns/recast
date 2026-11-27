@@ -5,6 +5,11 @@ import {
   type AudioFormat,
   audioApi,
   CANCELED,
+  type GifEstimate,
+  gifApi,
+  type GifOpts,
+  type GifPlan,
+  type GifResult,
   type ImageFormat,
   type MediaInfo,
   type Plan,
@@ -54,7 +59,7 @@ export interface ImageOpts {
 }
 
 export interface VideoOpts {
-  mode: "whatsapp" | "convert";
+  mode: "whatsapp" | "convert" | "gif";
   limitMb: number;
   /** Short-side cap; 0 keeps the original resolution. */
   shortSide: number;
@@ -78,6 +83,37 @@ export interface AudioUiOpts {
   fadeOut: number;
   join: boolean;
   stemModel: StemModel;
+}
+
+/** GIF settings as the panel holds them. `loop` is flattened so the play
+ *  count survives switching to Forever and back. */
+export interface GifUi {
+  start: number;
+  end: number;
+  speed: number;
+  loop: "forever" | "once" | "count";
+  plays: number;
+  pingpong: boolean;
+  width: number;
+  fps: number;
+  quality: number;
+}
+
+export interface GifJobState {
+  id: string;
+  status: "running" | "done" | "error" | "canceled";
+  progress: number;
+  label?: string;
+  result?: GifResult;
+  error?: string;
+}
+
+/** The webview can't decode every format: those get an H.264 preview copy. */
+export interface GifPreview {
+  itemId: string;
+  /** File the <video> plays: the source, or the proxy once made. */
+  src: string | null;
+  proxy?: { id: string; progress: number; error?: string };
 }
 
 export type StemsState = (StemsStatus & { checking?: false }) | { checking: true; installed: false; gpu: null };
@@ -122,6 +158,21 @@ interface State {
   start: (kind: Kind) => Promise<void>;
   stop: (kind: Kind) => void;
   cancel: (id: string) => void;
+  /** The video the GIF editor works on. */
+  gifTarget: string | null;
+  gif: GifUi;
+  gifPlan: GifPlan | null;
+  gifPlanError: string | null;
+  /** Measured by a probe encode; null while it runs or is stale. */
+  gifEstimate: (GifEstimate & { key: string }) | null;
+  gifJob: GifJobState | null;
+  gifPreview: GifPreview | null;
+  gifFilmstrip: { itemId: string; frames: string[] } | null;
+  openGif: (id: string) => void;
+  setGif: (patch: Partial<GifUi>) => void;
+  makeGif: () => Promise<void>;
+  cancelGif: () => void;
+  usePreviewProxy: () => Promise<void>;
 }
 
 let nextId = 0;
@@ -180,6 +231,14 @@ export const useStore = create<State>((set, get) => ({
   selected: [],
   tagDraft: { fields: {}, cover: null },
   savingTags: false,
+  gifTarget: null,
+  gif: { start: 0, end: 0, speed: 1, loop: "forever", plays: 3, pingpong: false, width: 480, fps: 15, quality: 4 },
+  gifPlan: null,
+  gifPlanError: null,
+  gifEstimate: null,
+  gifJob: null,
+  gifPreview: null,
+  gifFilmstrip: null,
 
   // Changing the selection drops unsaved edits: they were made against the
   // old selection's values and would silently land on different files.
@@ -236,6 +295,12 @@ export const useStore = create<State>((set, get) => ({
   setVideo: (patch) => {
     set((s) => ({ video: { ...s.video, ...patch } }));
     get().refreshPlans();
+    // Entering GIF mode: work on the first usable video if none is picked.
+    if (patch.mode === "gif") {
+      const { gifTarget, items } = get();
+      const target = items.find((i) => i.id === gifTarget && i.info) ?? items.find((i) => i.kind === "video" && i.info);
+      if (target) get().openGif(target.id);
+    }
   },
   setAudio: (patch) => {
     set((s) => ({ audio: { ...s.audio, ...patch } }));
@@ -279,6 +344,8 @@ export const useStore = create<State>((set, get) => ({
           }
           get().update(item.id, { info, status: "ready" });
           if (item.kind === "video") get().refreshPlans();
+          if (item.kind === "video" && get().video.mode === "gif" && !get().items.some((i) => i.id === get().gifTarget))
+            get().openGif(item.id);
           if (item.kind === "audio") {
             tagsApi
               .read(item.path)
@@ -307,13 +374,29 @@ export const useStore = create<State>((set, get) => ({
     return { added: fresh.length, skipped };
   },
 
-  remove: (id) => set((s) => ({ items: s.items.filter((i) => i.id !== id), selected: s.selected.filter((x) => x !== id) })),
+  remove: (id) => {
+    set((s) => ({ items: s.items.filter((i) => i.id !== id), selected: s.selected.filter((x) => x !== id) }));
+    if (get().gifTarget === id) {
+      const next = get().items.find((i) => i.kind === "video" && i.info);
+      if (next) get().openGif(next.id);
+      else set({ gifTarget: null, gifPlan: null, gifPreview: null, gifFilmstrip: null, gifJob: null });
+    }
+  },
 
   clearFinished: (kind) => set((s) => ({ items: s.items.filter((i) => i.kind !== kind || !FINISHED.includes(i.status)) })),
 
   update: (id, patch) => set((s) => ({ items: s.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) })),
 
   onProgress: ({ id, progress, label }) => {
+    const { gifJob, gifPreview } = get();
+    if (gifJob?.id === id) {
+      if (gifJob.status === "running") set({ gifJob: { ...gifJob, progress, label } });
+      return;
+    }
+    if (gifPreview?.proxy?.id === id) {
+      set({ gifPreview: { ...gifPreview, proxy: { ...gifPreview.proxy, progress } } });
+      return;
+    }
     if (id === STEMS_INSTALL_ID) {
       set({ stemsInstall: { progress, label } });
       return;
@@ -392,7 +475,126 @@ export const useStore = create<State>((set, get) => ({
     for (const [job, ids] of joined) if (ids.includes(id)) id = job;
     api.cancel(id);
   },
+
+  openGif: (id) => {
+    const item = get().items.find((i) => i.id === id);
+    if (!item?.info || get().gifJob?.status === "running") return;
+    set((s) => ({ tab: "video", video: { ...s.video, mode: "gif" } }));
+    if (get().gifTarget === id && get().gifPreview) return;
+    // A fresh selection: the first few seconds, or all of a short clip.
+    set((s) => ({
+      gifTarget: id,
+      gif: { ...s.gif, start: 0, end: Math.min(item.info!.duration, 4), pingpong: false },
+      gifJob: null,
+      gifEstimate: null,
+      gifFilmstrip: null,
+      gifPreview: { itemId: id, src: null },
+    }));
+    gifApi
+      .allowPreview(item.path)
+      .then(() => {
+        if (get().gifPreview?.itemId === id) set({ gifPreview: { itemId: id, src: item.path } });
+      })
+      .catch((e) => set({ gifPreview: { itemId: id, src: null, proxy: { id: "", progress: 0, error: String(e) } } }));
+    gifApi
+      .filmstrip(item.path, item.info.duration, 12)
+      .then((frames) => {
+        if (get().gifTarget === id) set({ gifFilmstrip: { itemId: id, frames } });
+      })
+      .catch(() => {});
+    refreshGifPlan();
+  },
+
+  setGif: (patch) => {
+    set((s) => ({ gif: { ...s.gif, ...patch } }));
+    refreshGifPlan();
+  },
+
+  usePreviewProxy: async () => {
+    const { gifPreview, items } = get();
+    if (!gifPreview || gifPreview.proxy) return;
+    const item = items.find((i) => i.id === gifPreview.itemId);
+    if (!item) return;
+    const id = `preview-${newId()}`;
+    set({ gifPreview: { ...gifPreview, src: null, proxy: { id, progress: 0 } } });
+    try {
+      const proxy = await gifApi.previewProxy(id, item.path);
+      const cur = get().gifPreview;
+      if (cur?.proxy?.id === id) set({ gifPreview: { ...cur, src: proxy } });
+    } catch (e) {
+      const cur = get().gifPreview;
+      if (cur?.proxy?.id === id) set({ gifPreview: { ...cur, proxy: { id, progress: 0, error: String(e) } } });
+    }
+  },
+
+  makeGif: async () => {
+    const { gifTarget, items, outDir, gifJob } = get();
+    const item = items.find((i) => i.id === gifTarget);
+    if (!item?.info || gifJob?.status === "running") return;
+    const id = `gif-${newId()}`;
+    set({ gifJob: { id, status: "running", progress: 0 } });
+    try {
+      const result = await gifApi.make({ id, input: item.path, outDir, opts: gifOpts(get().gif) });
+      set({ gifJob: { id, status: "done", progress: 1, result } });
+    } catch (e) {
+      const err = String(e);
+      set({ gifJob: err === CANCELED ? { id, status: "canceled", progress: 0 } : { id, status: "error", progress: 0, error: err } });
+    }
+  },
+
+  cancelGif: () => {
+    const job = get().gifJob;
+    if (job?.status === "running") api.cancel(job.id);
+  },
 }));
+
+export function gifOpts(g: GifUi): GifOpts {
+  return {
+    start: g.start,
+    end: g.end,
+    speed: g.speed,
+    loop: g.loop === "count" ? { kind: "count", plays: g.plays } : { kind: g.loop },
+    pingpong: g.pingpong,
+    width: g.width,
+    fps: g.fps,
+    quality: g.quality,
+  };
+}
+
+/** What the measured estimate depends on (not the loop flag). */
+function estimateKey(target: string | null, g: GifUi): string {
+  const { loop: _loop, plays: _plays, ...rest } = g;
+  return JSON.stringify([target, rest]);
+}
+
+let estimateTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** The plan is instant (pure Rust); the measured estimate encodes a small
+ *  sample, so it waits until the settings stop changing. */
+function refreshGifPlan() {
+  const { gifTarget, items, gif } = useStore.getState();
+  const item = items.find((i) => i.id === gifTarget);
+  const info = item?.info;
+  if (!item || !info) return;
+  const opts = gifOpts(gif);
+  const key = estimateKey(gifTarget, gif);
+  gifApi
+    .plan(info, opts)
+    .then((gifPlan) => useStore.setState({ gifPlan, gifPlanError: null }))
+    .catch((e) => useStore.setState({ gifPlanError: String(e) }));
+  if (useStore.getState().gifEstimate?.key !== key) useStore.setState({ gifEstimate: null });
+  clearTimeout(estimateTimer);
+  estimateTimer = setTimeout(() => {
+    if (useStore.getState().gifEstimate?.key === key) return;
+    gifApi
+      .estimate(item.path, info, opts)
+      .then((est) => {
+        const now = useStore.getState();
+        if (estimateKey(now.gifTarget, now.gif) === key) useStore.setState({ gifEstimate: { ...est, key } });
+      })
+      .catch(() => {});
+  }, 450);
+}
 
 function audioOpts() {
   const a = useStore.getState().audio;

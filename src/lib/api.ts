@@ -15,6 +15,8 @@ export interface MediaInfo {
   hasAlpha: boolean;
   sampleRate: number;
   channels: number;
+  /** Variable frame rate: `fps` is an average. */
+  vfr: boolean;
 }
 
 export interface Plan {
@@ -170,4 +172,56 @@ export interface OutputSettings {
 export const settingsApi = {
   get: () => invoke<OutputSettings>("get_output_settings"),
   set: (mode: "default" | "beside" | "folder", dir?: string) => invoke<OutputSettings>("set_output", { mode, dir: dir ?? null }),
+};
+
+/** Total plays, not repeats: gif.rs turns it into ffmpeg's -loop value. */
+export type GifLoop = { kind: "forever" } | { kind: "once" } | { kind: "count"; plays: number };
+
+export interface GifOpts {
+  /** Selection in source seconds. */
+  start: number;
+  end: number;
+  speed: number;
+  loop: GifLoop;
+  pingpong: boolean;
+  /** Output width; 0 = original. Never upscales. */
+  width: number;
+  fps: number;
+  /** 1 (smallest) ..= 5 (best). */
+  quality: number;
+}
+
+export interface GifPlan {
+  width: number;
+  height: number;
+  fps: number;
+  sourceSeconds: number;
+  /** One play of the GIF, in seconds. */
+  duration: number;
+  frames: number;
+  estBytes: number;
+  loopValue: number;
+  pingpongBlocked: string | null;
+  warnings: string[];
+}
+
+export interface GifEstimate {
+  bytes: number;
+  sampled: number;
+}
+
+export interface GifResult {
+  path: string;
+  bytes: number;
+  frames: number;
+  duration: number;
+}
+
+export const gifApi = {
+  plan: (info: MediaInfo, opts: GifOpts) => invoke<GifPlan>("gif_plan", { info, opts }),
+  allowPreview: (path: string) => invoke<void>("gif_allow_preview", { path }),
+  previewProxy: (id: string, path: string) => invoke<string>("gif_preview_proxy", { id, path }),
+  filmstrip: (path: string, duration: number, count: number) => invoke<string[]>("gif_filmstrip", { path, duration, count }),
+  estimate: (input: string, info: MediaInfo, opts: GifOpts) => invoke<GifEstimate>("gif_estimate", { input, info, opts }),
+  make: (job: { id: string; input: string; outDir: string | null; opts: GifOpts }) => invoke<GifResult>("make_gif", { job }),
 };
