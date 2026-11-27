@@ -379,11 +379,19 @@ pub fn gif_allow_preview(app: AppHandle, path: String) -> Result<(), String> {
     app.asset_protocol_scope().allow_file(&path).map_err(|e| e.to_string())
 }
 
+/// recast's scratch folder in %TEMP%: preview copies, palettes, probe
+/// samples. One folder so a run that was killed mid-encode (no Drop) is
+/// still cleaned up at the next launch.
 fn preview_dir() -> PathBuf {
     std::env::temp_dir().join("recast-previews")
 }
 
-/// Removes preview proxies left by earlier runs. Called at startup.
+fn scratch(name: &str) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(preview_dir()).map_err(|e| e.to_string())?;
+    Ok(preview_dir().join(name))
+}
+
+/// Removes scratch files left by earlier runs. Called at startup.
 pub fn clear_previews() {
     let _ = std::fs::remove_dir_all(preview_dir());
 }
@@ -397,8 +405,7 @@ pub async fn gif_preview_proxy(app: AppHandle, jobs: State<'_, Jobs>, id: String
     let token = jobs.register(&id);
     let result = async {
         let info = media::probe(&path).await?;
-        std::fs::create_dir_all(preview_dir()).map_err(|e| e.to_string())?;
-        let out = preview_dir().join(format!("{id}.mp4"));
+        let out = scratch(&format!("{id}.mp4"))?;
         let mut partial = paths::Partial(Some(out.clone()));
         let stage =
             Stage { app: &app, id: &id, token: &token, duration: info.duration, offset: 0.0, weight: 1.0, label: "Preparing preview" };
@@ -476,14 +483,13 @@ pub async fn gif_estimate(input: String, info: MediaInfo, opts: GifOpts) -> Resu
     let n = PROBE_FRAMES.min(forward_frames(plan.source_seconds, opts.speed, opts.fps));
     let seconds = (n as f64 / opts.fps as f64 * opts.speed).min(plan.source_seconds);
     let start = opts.start + (plan.source_seconds - seconds) / 2.0;
-    let dir = std::env::temp_dir();
     let tag = format!(
         "{}-{}",
         std::process::id(),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()
     );
-    let one = paths::Partial(Some(dir.join(format!("recast-probe-{tag}-1.gif"))));
-    let many = paths::Partial(Some(dir.join(format!("recast-probe-{tag}-n.gif"))));
+    let one = paths::Partial(Some(scratch(&format!("probe-{tag}-1.gif"))?));
+    let many = paths::Partial(Some(scratch(&format!("probe-{tag}-n.gif"))?));
     let input = Path::new(&input);
     let mut sizes = [0u64; 2];
     for (slot, (frames, out)) in [(1, one.0.as_ref().unwrap()), (n, many.0.as_ref().unwrap())].into_iter().enumerate() {
@@ -542,7 +548,7 @@ async fn make(app: &AppHandle, token: &tokio_util::sync::CancellationToken, job:
         std::fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
     }
     let mut partial = paths::Partial(Some(out.clone()));
-    let _palette_file = paths::Partial(Some(std::env::temp_dir().join(format!("recast-palette-{}.png", job.id))));
+    let _palette_file = paths::Partial(Some(scratch(&format!("palette-{}.png", job.id))?));
     let palette = _palette_file.0.clone().unwrap();
 
     // Pass 1 only decodes and counts colours; pass 2 also dithers and
